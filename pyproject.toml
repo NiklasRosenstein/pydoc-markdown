@@ -85,7 +85,7 @@ dev = [
     "pytest-cov==7.1.0",
     "mypy==2.4.1",
     "types-requests==2.33.0.20261030",
-    "types-PyYAML==6.0.12.20261122",
+    "types-PyYAML==6.0.12.20261206",
     "ruff==0.17.6",
     # Test against current watchdog releases; the docs group is resolved separately (see `tool.uv.conflicts`).
     "watchdog>=6.0.0",
