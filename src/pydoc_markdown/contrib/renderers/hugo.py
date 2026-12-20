@@ -344,7 +344,8 @@ class HugoRenderer(Renderer, Server, Builder):
     def start_server(self) -> subprocess.Popen:
         assert self.config
         hugo_bin = self._get_hugo_bin()
-        command = [hugo_bin, "server", "--bind", self.config.serverURL, "--port", str(self.config.serverPort)]
+        bind = self.config.serverURL or "127.0.0.1"
+        command: t.List[str] = [hugo_bin, "server", "--bind", bind, "--port", str(self.config.serverPort)]
 
         if self.config.baseURL is not None:
             command.extend(["--baseUrl", self.get_server_url()])
