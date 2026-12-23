@@ -4,8 +4,9 @@ import typing as t
 
 #: Matches fenced code blocks (backtick or tilde fences) and inline code spans (any number of backticks).
 _MARKDOWN_CODE_RE = re.compile(
-    r"^[ \t]*(?P<fence>`{3,}|~{3,})[^\n]*\n[\s\S]*?^[ \t]*(?P=fence)[ \t]*$"
-    r"|(?P<ticks>`+)[\s\S]*?(?<!`)(?P=ticks)(?!`)",
+    r"^[ \t]*(?P<fence>(?P<marker>[`~])(?P=marker){2,})(?!(?P=marker))[^\n]*\n"
+    r"[\s\S]*?^[ \t]*(?P=fence)(?P=marker)*[ \t]*$"
+    r"|(?<!`)(?P<ticks>`+)(?!`)[\s\S]*?(?<!`)(?P=ticks)(?!`)",
     re.MULTILINE,
 )
 
