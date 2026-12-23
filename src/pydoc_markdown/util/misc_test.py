@@ -35,3 +35,9 @@ def test__escape_except_blockquotes() -> None:
 )
 def test__escape_curly_brackets(text: str, expected: str) -> None:
     assert escape_curly_brackets(text) == expected
+
+
+def test_escape_html_preserves_tilde_fences_and_long_code_spans() -> None:
+    text = '1 < 2\n~~~python\nprint("x < y")\n~~~\nSee ``a < b`` & c.'
+    expected = '1 &lt; 2\n~~~python\nprint("x < y")\n~~~\nSee ``a < b`` &amp; c.'
+    assert escape_except_blockquotes(text) == expected
