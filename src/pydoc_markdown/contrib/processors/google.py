@@ -20,7 +20,9 @@
 # IN THE SOFTWARE.
 
 import dataclasses
+import io
 import re
+import tokenize
 import typing as t
 
 import docspec
@@ -64,6 +66,51 @@ def _is_markdown_fence_closer(line: str, fence: _MarkdownFence) -> bool:
         and all(value == character for value in stripped)
         and candidate_blockquote_depth == blockquote_depth
     )
+
+
+# Only recognize extended entries in sections with an entry-oriented grammar.
+_NAME = r"\*{0,2}[^\W\d]\w*"
+_NAMED_ENTRY_RE = re.compile(rf"(?P<names>{_NAME}(?:\s*,\s*{_NAME})*)(?:\s+\((?P<type>.+)\))?")
+_TYPE_ENTRY_RE = re.compile(r"[^\W\d]\w*(?:\.\w+)*(?:\[.*\])?")
+
+
+def _split_entry_header(line: str) -> t.Optional[t.Tuple[str, str]]:
+    """Split at the first colon outside brackets, parentheses and strings."""
+    if ":" not in line:
+        return None
+    depth = 0
+    try:
+        for token in tokenize.generate_tokens(io.StringIO(line).readline):
+            if token.type != tokenize.OP:
+                continue
+            if token.string in ("(", "[", "{"):
+                depth += 1
+            elif token.string in (")", "]", "}"):
+                depth -= 1
+            elif token.string == ":" and depth == 0:
+                position = token.start[1]
+                if position + 1 == len(line) or line[position + 1].isspace():
+                    return line[:position].rstrip(), line[position + 1 :].strip()
+                return None
+    except (tokenize.TokenError, IndentationError, SyntaxError):
+        pass
+    return None
+
+
+def _parse_google_entry(keyword: str, line: str) -> t.Optional[t.Tuple[t.List[str], t.Optional[str], str]]:
+    if keyword not in ("Arguments", "Attributes", "Methods", "Returns", "Yields", "Raises", "Warns"):
+        return None
+    split = _split_entry_header(line)
+    if split is None:
+        return None
+    header, description = split
+    if keyword in ("Arguments", "Attributes", "Methods"):
+        match = _NAMED_ENTRY_RE.fullmatch(header)
+        if match:
+            return [name.strip() for name in match["names"].split(",")], match["type"], description
+    elif _TYPE_ENTRY_RE.fullmatch(header):
+        return [header], None, description
+    return None
 
 
 @dataclasses.dataclass
@@ -191,6 +238,63 @@ class GoogleProcessor(Processor):
             previous_blank = False
         return False
 
+    @classmethod
+    def _is_description_continuation(cls, line: str, section_indent: int) -> bool:
+        return (
+            bool(line.strip())
+            and cls._get_indentation(line) > section_indent
+            and _get_markdown_fence(line) is None
+            and re.match(r"^\s*(?:[-+*]|\d{1,9}[.)]|>)(?:\s|$)", line) is None
+        )
+
+    @classmethod
+    def _expand_parameter_groups(cls, keyword: str, raw_lines: t.List[str], section_indent: int) -> t.List[str]:
+        """Copy a shared description for each name before line-based formatting."""
+        if keyword not in ("Arguments", "Attributes", "Methods"):
+            return raw_lines
+
+        expanded: t.List[str] = []
+        fence: t.Optional[_MarkdownFence] = None
+        index = 0
+        while index < len(raw_lines):
+            raw_line = raw_lines[index]
+            line = raw_line.strip()
+            if fence is not None:
+                if _is_markdown_fence_closer(line, fence):
+                    fence = None
+            else:
+                fence = _get_markdown_fence(line)
+                if fence is None and "," in line and cls._get_indentation(raw_line) == section_indent:
+                    entry = _parse_google_entry(keyword, line)
+                    if entry is not None and len(entry[0]) > 1:
+                        names, type_name, description = entry
+                        end = index + 1
+                        while end < len(raw_lines) and (
+                            not raw_lines[end].strip() or cls._get_indentation(raw_lines[end]) > section_indent
+                        ):
+                            end += 1
+                        body = raw_lines[index + 1 : end]
+                        # Keep trailing section spacing outside the duplicated descriptions.
+                        while body and not body[-1].strip():
+                            body = body[:-1]
+                        if not description and not cls._is_description_continuation(
+                            body[0] if body else "", section_indent
+                        ):
+                            expanded.append(raw_line)
+                            index += 1
+                            continue
+                        prefix = raw_line[: len(raw_line) - len(raw_line.lstrip())]
+                        type_suffix = f" ({type_name})" if type_name is not None else ""
+                        for name in names:
+                            expanded.append(f"{prefix}{name}{type_suffix}: {description}".rstrip())
+                            expanded.extend(body)
+                        expanded.extend(raw_lines[index + 1 + len(body) : end])
+                        index = end
+                        continue
+            expanded.append(raw_line)
+            index += 1
+        return expanded
+
     def _format_section(self, keyword: str, raw_lines: t.List[str]) -> t.List[str]:
         section_indent = min((self._get_indentation(line) for line in raw_lines if line.strip()), default=0)
         has_codeblock = any(_get_markdown_fence(line) is not None for line in raw_lines)
@@ -207,14 +311,16 @@ class GoogleProcessor(Processor):
             # Otherwise the indented, unfenced Examples section is a Markdown literal block. Keep its indentation.
             return [line if line else "  " for line in raw_lines]
 
-        result: t.List[str] = []
+        raw_lines = self._expand_parameter_groups(keyword, raw_lines, section_indent)
+        result: t.List[t.Optional[str]] = []
         markdown_fence: t.Optional[_MarkdownFence] = None
         codeblock_indent = 0
         codeblock_prefix = ""
         after_parameter = False
         continuation_indent: t.Optional[int] = None
+        pending_description = False
 
-        for raw_line in raw_lines:
+        for raw_index, raw_line in enumerate(raw_lines):
             line = raw_line.strip()
             normalized_line = self._remove_indentation(raw_line, section_indent).rstrip()
 
@@ -233,7 +339,7 @@ class GoogleProcessor(Processor):
                 container_content_indent: t.Optional[int] = None
                 for previous_index in range(len(result) - 1, -1, -1):
                     previous = result[previous_index]
-                    if not previous.strip():
+                    if previous is None or not previous.strip():
                         continue
                     previous_indent = self._get_indentation(previous)
                     if previous_indent > rebased_indent:
@@ -255,6 +361,32 @@ class GoogleProcessor(Processor):
                 )
                 result.append(codeblock_prefix + rebased)
                 continue
+
+            if pending_description:
+                previous_parameter = result[-1]
+                assert previous_parameter is not None
+                result[-1] = previous_parameter + " " + line
+                # Retain the raw-line index used by fenced-block indentation logic.
+                result.append(None)
+                continuation_indent = self._get_indentation(raw_line)
+                pending_description = False
+                continue
+
+            entry = None
+            if self._get_indentation(raw_line) == section_indent:
+                entry = _parse_google_entry(keyword, line)
+            if entry is not None:
+                names, type_name, description = entry
+                # A description on the next line must actually be indented prose.
+                next_line = raw_lines[raw_index + 1] if raw_index + 1 < len(raw_lines) else ""
+                next_description = self._is_description_continuation(next_line, section_indent)
+                if len(names) == 1 and (description or next_description):
+                    type_suffix = f" _{type_name}_" if type_name is not None else ""
+                    result.append(f"- `{names[0]}`{type_suffix} - {description}".rstrip())
+                    after_parameter = True
+                    continuation_indent = None
+                    pending_description = not description
+                    continue
 
             param_match = None
             for param_re in self._param_res:
@@ -284,7 +416,7 @@ class GoogleProcessor(Processor):
             else:
                 result.append("  " + normalized_line)
 
-        return result
+        return [line for line in result if line is not None]
 
     def _process(self, node: docspec.ApiObject) -> None:
         if not node.docstring:
