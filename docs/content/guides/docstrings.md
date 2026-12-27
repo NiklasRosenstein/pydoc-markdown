@@ -87,6 +87,9 @@ processors:
 ### `google` and `pydocmd`
 
 `google` converts Google-style sections (`Args:`, `Returns:`, `Raises:`, `Attributes:`, …) to Markdown lists.
+Grouped parameter names (for example, `x, y (int): Coordinates.`) get one list item per parameter, and return
+types such as `dict[str, int]` are kept intact. An entry's description may also begin on the following indented
+line.
 `pydocmd` handles Pydoc-Markdown's own Markdown-like style:
 
 ```python
