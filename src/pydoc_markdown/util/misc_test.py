@@ -35,3 +35,20 @@ def test__escape_except_blockquotes() -> None:
 )
 def test__escape_curly_brackets(text: str, expected: str) -> None:
     assert escape_curly_brackets(text) == expected
+
+
+def test_escape_html_preserves_tilde_fences_and_long_code_spans() -> None:
+    text = '1 < 2\n~~~python\nprint("x < y")\n~~~\nSee ``a < b`` & c.'
+    expected = '1 &lt; 2\n~~~python\nprint("x < y")\n~~~\nSee ``a < b`` &amp; c.'
+    assert escape_except_blockquotes(text) == expected
+
+
+@pytest.mark.parametrize("marker", ["`", "~"])
+def test_longer_closing_fence(marker: str) -> None:
+    block = f"{marker * 3}python\n{{x}} < y\n{marker * 4}"
+    assert escape_except_blockquotes(block + "\n<end>") == block + "\n&lt;end&gt;"
+    assert escape_curly_brackets(block + "\n{end}") == block + "\n\\{end\\}"
+
+
+def test_unmatched_backtick_runs_are_prose() -> None:
+    assert escape_except_blockquotes("Use ``List<int>` here.") == "Use ``List&lt;int&gt;` here."

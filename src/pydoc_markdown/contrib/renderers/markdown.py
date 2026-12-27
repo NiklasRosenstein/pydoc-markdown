@@ -209,7 +209,7 @@ class MarkdownRenderer(Renderer, SinglePageRenderer, SingleObjectRenderer):
     #: file if a #source_linker is configured. The default is `[[view_source]]({url})`.
     source_format: str = "[[view_source]]({url})"
 
-    #: Escape html in docstring. Default to False.
+    #: Escape HTML in docstring prose, leaving fenced code blocks and inline code unchanged. Defaults to False.
     escape_html_in_docstring: bool = False
 
     #: Escape `{` and `}` in docstrings, except inside code blocks and inline code. Enable this when the output is
