@@ -16,6 +16,8 @@ from pydoc_markdown.interfaces import Context, Renderer
 
 logger = logging.getLogger(__name__)
 
+_DEFAULT_SIDEBAR_LABEL = "Reference"
+
 
 @dataclasses.dataclass
 class CustomizedMarkdownRenderer(MarkdownRenderer):
@@ -62,9 +64,9 @@ class DocusaurusRenderer(Renderer):
     #: sidebar for the module reference.
     relative_sidebar_path: str = "sidebar.json"
 
-    #: The top-level label in the sidebar. Default to 'Reference'. Can be set to null to
-    #: remove the sidebar top-level all together. This option assumes that there is only one top-level module.
-    sidebar_top_level_label: t.Optional[str] = "Reference"
+    #: The top-level label in the sidebar. Set to null to omit the 'Reference' category
+    #: when there is a single top-level item. Multiple items keep the default category.
+    sidebar_top_level_label: t.Optional[str] = _DEFAULT_SIDEBAR_LABEL
 
     #: The top-level module label in the sidebar. Default to null, meaning that the actual
     #: module name will be used. This option assumes that there is only one top-level module.
@@ -117,7 +119,7 @@ class DocusaurusRenderer(Renderer):
         """
         sidebar: t.Dict[str, t.Any] = {
             "type": "category",
-            "label": self.sidebar_top_level_label,
+            "label": self.sidebar_top_level_label or _DEFAULT_SIDEBAR_LABEL,
         }
         self._build_sidebar_tree(sidebar, module_tree)
 
@@ -125,9 +127,8 @@ class DocusaurusRenderer(Renderer):
             if self.sidebar_top_level_module_label:
                 sidebar["items"][0]["label"] = self.sidebar_top_level_module_label
 
-            if not self.sidebar_top_level_label:
-                # it needs to be a dictionary, not a list; this assumes that
-                # there is only one top-level module
+            # The generated JSON is included as a single item in sidebars.js.
+            if not self.sidebar_top_level_label and len(sidebar["items"]) == 1:
                 sidebar = sidebar["items"][0]
 
         sidebar_path = Path(self.docs_base_path) / self.relative_output_path / self.relative_sidebar_path
