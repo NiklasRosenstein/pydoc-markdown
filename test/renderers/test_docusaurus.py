@@ -167,3 +167,35 @@ def test_full_processing_custom_top_level_names():
         "label": "My test package",
         "type": "category",
     }
+
+
+def test_multiple_packages_without_top_level_label(tmp_path: Path):
+    for package in ("school_bis", "school"):
+        root = tmp_path / package
+        root.mkdir()
+        (root / "__init__.py").touch()
+        (root / "student.py").write_text('"""Student records."""\n')
+
+    docs = tmp_path / "docs"
+    config = PydocMarkdown(
+        loaders=[PythonLoader(search_path=[str(tmp_path)], packages=["school_bis", "school"])],
+        processors=[FilterProcessor(skip_empty_modules=False)],
+        renderer=DocusaurusRenderer(docs_base_path=str(docs), sidebar_top_level_label=None),
+    )
+    modules = config.load_modules()
+    config.process(modules)
+    config.render(modules)
+
+    sidebar = json.loads((docs / "reference" / "sidebar.json").read_text())
+    assert sidebar == {
+        "type": "category",
+        "label": "Reference",
+        "items": [
+            {
+                "type": "category",
+                "label": package,
+                "items": [f"reference/{package}/__init__", f"reference/{package}/student"],
+            }
+            for package in ("school", "school_bis")
+        ],
+    }
