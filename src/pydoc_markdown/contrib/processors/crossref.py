@@ -28,6 +28,7 @@ import docspec
 
 from pydoc_markdown.interfaces import Processor, Resolver, ResolverV2
 from pydoc_markdown.util.docspec import ApiSuite
+from pydoc_markdown.util.reference_links import sub_references_outside_code
 
 logger = logging.getLogger(__name__)
 
@@ -91,7 +92,7 @@ class CrossrefProcessor(Processor):
         suite: ApiSuite,
         unresolved: t.Dict[str, t.List[str]],
     ) -> None:
-        if not node.docstring:
+        if not node.docstring or "#" not in node.docstring.content:
             return
 
         def handler(match: re.Match) -> str:
@@ -135,14 +136,13 @@ class CrossrefProcessor(Processor):
 
             return result
 
-        node.docstring.content = re.sub(
+        pattern = re.compile(
             r"""
             (?<!\]\()                       # Avoid parsing Markdown formatted local anchor links (e.g. `[a](#b)`).
             \B\#(?P<ref>[\w\d\._]+)         # Begin with a hash tag followed by member name(s)
             (?P<parens>\(\))?               # Optionally followed by parentheses.
             (?P<trailing>\#[\w\d\._]+)?     # Another hash tag which supplies the text to render for the reference.
             """,
-            handler,
-            node.docstring.content,
             flags=re.VERBOSE,
         )
+        node.docstring.content = sub_references_outside_code(node.docstring.content, pattern, handler)

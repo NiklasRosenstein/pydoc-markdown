@@ -1,5 +1,5 @@
 """
-Namespacing of Markdown reference-style link labels across docstrings rendered onto the same page.
+Markdown reference substitution and namespacing of link labels across docstrings rendered onto the same page.
 
 Markdown resolves `[text][label]` against the first `[label]: url` definition on the page. When two docstrings on one
 page both define `[label]`, the second docstring's links silently point to the first docstring's target. These helpers
@@ -55,17 +55,30 @@ def _iter_markdown_lines(content: str) -> t.Iterator[t.Tuple[str, bool]]:
             yield line, True
 
 
-def _sub_references(line: str, function: t.Callable[["re.Match[str]"], str]) -> str:
+def _sub_references(
+    line: str, function: t.Callable[["re.Match[str]"], str], pattern: re.Pattern[str] = _REFERENCE_RE
+) -> str:
     """Applies *function* to every reference in *line* that is not inside inline code."""
 
     parts = []
     position = 0
     for match in _CODE_SPAN_RE.finditer(line):
-        parts.append(_REFERENCE_RE.sub(function, line[position : match.start()]))
+        parts.append(pattern.sub(function, line[position : match.start()]))
         parts.append(match.group())
         position = match.end()
-    parts.append(_REFERENCE_RE.sub(function, line[position:]))
+    parts.append(pattern.sub(function, line[position:]))
     return "".join(parts)
+
+
+def sub_references_outside_code(
+    content: str, pattern: re.Pattern[str], function: t.Callable[[re.Match[str]], str]
+) -> str:
+    """Substitute references in Markdown prose, skipping fenced blocks and inline code spans."""
+
+    return "\n".join(
+        _sub_references(line, function, pattern) if is_markdown else line
+        for line, is_markdown in _iter_markdown_lines(content)
+    )
 
 
 def _label(match: "re.Match[str]") -> str:
