@@ -132,3 +132,6 @@ Returns many #Connection#s.       -> link to Connection with the text "Connectio
 
 The link text is the reference itself, plus anything after a second `#`. References that can't be resolved are
 rendered as inline code.
+
+Use inline code for a literal hash such as `#fff`. The processor leaves single-line code spans and fenced code
+blocks unchanged.
